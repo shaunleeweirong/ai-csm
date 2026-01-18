@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI CSM - LinkedIn Ads Assistant</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #fff;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 400px;
+            padding: 20px;
+        }
+
+        .widget {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 30px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            font-size: 1.5rem;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+
+        .header p {
+            font-size: 0.875rem;
+            color: rgba(255, 255, 255, 0.6);
+        }
+
+        /* Status indicator */
+        .status-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 25px;
+            padding: 12px 20px;
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 30px;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #666;
+            transition: background 0.3s ease;
+        }
+
+        .status-dot.disconnected { background: #666; }
+        .status-dot.connecting { background: #f39c12; animation: pulse 1s infinite; }
+        .status-dot.connected { background: #27ae60; }
+        .status-dot.listening { background: #3498db; animation: pulse 0.5s infinite; }
+        .status-dot.processing { background: #9b59b6; animation: pulse 0.8s infinite; }
+        .status-dot.speaking { background: #e74c3c; animation: pulse 0.6s infinite; }
+        .status-dot.error { background: #e74c3c; }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+        }
+
+        .status-text {
+            font-size: 0.875rem;
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        /* Screen share indicator */
+        .screen-indicator {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            margin-bottom: 20px;
+            padding: 8px 16px;
+            background: rgba(39, 174, 96, 0.2);
+            border: 1px solid rgba(39, 174, 96, 0.4);
+            border-radius: 20px;
+            font-size: 0.8rem;
+            color: #27ae60;
+        }
+
+        .screen-indicator.active {
+            display: flex;
+        }
+
+        .screen-indicator svg {
+            width: 16px;
+            height: 16px;
+        }
+
+        /* Controls */
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .btn {
+            padding: 14px 24px;
+            border: none;
+            border-radius: 12px;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #0077b5 0%, #00a0dc 100%);
+            color: #fff;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(0, 119, 181, 0.4);
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-secondary:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.15);
+        }
+
+        .btn-danger {
+            background: rgba(231, 76, 60, 0.2);
+            color: #e74c3c;
+            border: 1px solid rgba(231, 76, 60, 0.4);
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            background: rgba(231, 76, 60, 0.3);
+        }
+
+        /* Push-to-talk button */
+        .ptt-btn {
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);
+            border: 4px solid rgba(255, 255, 255, 0.2);
+            color: #fff;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            margin: 20px auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            user-select: none;
+        }
+
+        .ptt-btn:disabled {
+            opacity: 0.3;
+            cursor: not-allowed;
+        }
+
+        .ptt-btn:not(:disabled):hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 30px rgba(52, 152, 219, 0.5);
+        }
+
+        .ptt-btn:not(:disabled):active,
+        .ptt-btn.active {
+            transform: scale(0.95);
+            background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);
+            box-shadow: 0 0 40px rgba(231, 76, 60, 0.6);
+        }
+
+        .ptt-btn svg {
+            width: 32px;
+            height: 32px;
+        }
+
+        /* API Key input */
+        .api-key-section {
+            margin-bottom: 20px;
+        }
+
+        .api-key-section label {
+            display: block;
+            font-size: 0.8rem;
+            color: rgba(255, 255, 255, 0.6);
+            margin-bottom: 8px;
+        }
+
+        .api-key-section input {
+            width: 100%;
+            padding: 12px 16px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            background: rgba(0, 0, 0, 0.2);
+            color: #fff;
+            font-size: 0.9rem;
+        }
+
+        .api-key-section input:focus {
+            outline: none;
+            border-color: #0077b5;
+        }
+
+        .api-key-section input::placeholder {
+            color: rgba(255, 255, 255, 0.3);
+        }
+
+        /* Error message */
+        .error-message {
+            display: none;
+            padding: 12px 16px;
+            background: rgba(231, 76, 60, 0.2);
+            border: 1px solid rgba(231, 76, 60, 0.4);
+            border-radius: 10px;
+            color: #e74c3c;
+            font-size: 0.85rem;
+            margin-top: 15px;
+            text-align: center;
+        }
+
+        .error-message.visible {
+            display: block;
+        }
+
+        /* Instructions */
+        .instructions {
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 0.8rem;
+            color: rgba(255, 255, 255, 0.5);
+            text-align: center;
+        }
+
+        .instructions strong {
+            color: rgba(255, 255, 255, 0.7);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="widget">
+            <div class="header">
+                <h1>AI CSM Assistant</h1>
+                <p>Voice-powered LinkedIn Ads help</p>
+            </div>
+
+            <div class="status-container">
+                <div class="status-dot disconnected" id="statusDot"></div>
+                <span class="status-text" id="statusText">Disconnected</span>
+            </div>
+
+            <div class="screen-indicator" id="screenIndicator">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
+                    <line x1="8" y1="21" x2="16" y2="21"/>
+                    <line x1="12" y1="17" x2="12" y2="21"/>
+                </svg>
+                <span>Screen shared</span>
+            </div>
+
+            <div class="api-key-section" id="apiKeySection">
+                <label for="apiKey">Gemini API Key</label>
+                <input type="password" id="apiKey" placeholder="Enter your API key...">
+            </div>
+
+            <div class="controls">
+                <button class="btn btn-primary" id="startBtn">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polygon points="5 3 19 12 5 21 5 3"/>
+                    </svg>
+                    Start Session
+                </button>
+
+                <button class="btn btn-secondary" id="shareScreenBtn" disabled>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
+                        <line x1="8" y1="21" x2="16" y2="21"/>
+                        <line x1="12" y1="17" x2="12" y2="21"/>
+                    </svg>
+                    Share Screen
+                </button>
+
+                <button class="ptt-btn" id="pttBtn" disabled>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                        <line x1="12" y1="19" x2="12" y2="23"/>
+                        <line x1="8" y1="23" x2="16" y2="23"/>
+                    </svg>
+                    <span>Click to Talk</span>
+                </button>
+
+                <button class="btn btn-danger" id="endBtn" disabled>
+                    End Session
+                </button>
+            </div>
+
+            <div class="error-message" id="errorMessage"></div>
+
+            <div class="instructions">
+                <strong>How to use:</strong> Start a session, share your screen, then click the button (or press Space) to start/stop talking.
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================
+        // Configuration
+        // ============================================
+        const CONFIG = {
+            WS_URL: 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent',
+            MODEL: 'models/gemini-2.5-flash-native-audio-preview-12-2025',
+            AUDIO_SAMPLE_RATE_IN: 16000,
+            AUDIO_SAMPLE_RATE_OUT: 24000,
+            SYSTEM_PROMPT: `You are a helpful assistant for LinkedIn Campaign Manager. You can see the user's screen.
+Give brief, practical advice about LinkedIn Ads. If you can't see clearly or understand
+the question, ask for clarification. Keep responses under 30 seconds.`
+        };
+
+        // ============================================
+        // State
+        // ============================================
+        const state = {
+            ws: null,
+            isConnected: false,
+            isListening: false,
+            isSpeaking: false,
+            mediaStream: null,
+            screenStream: null,
+            audioContext: null,
+            audioWorklet: null,
+            audioQueue: [],
+            isPlaying: false,
+            screenCaptureInterval: null
+        };
+
+        // ============================================
+        // DOM Elements
+        // ============================================
+        const elements = {
+            apiKey: document.getElementById('apiKey'),
+            apiKeySection: document.getElementById('apiKeySection'),
+            startBtn: document.getElementById('startBtn'),
+            shareScreenBtn: document.getElementById('shareScreenBtn'),
+            pttBtn: document.getElementById('pttBtn'),
+            endBtn: document.getElementById('endBtn'),
+            statusDot: document.getElementById('statusDot'),
+            statusText: document.getElementById('statusText'),
+            screenIndicator: document.getElementById('screenIndicator'),
+            errorMessage: document.getElementById('errorMessage')
+        };
+
+        // ============================================
+        // Utility Functions
+        // ============================================
+        function log(message, type = 'info') {
+            const timestamp = new Date().toISOString();
+            const prefix = `[${timestamp}] [${type.toUpperCase()}]`;
+            if (type === 'error') {
+                console.error(prefix, message);
+            } else {
+                console.log(prefix, message);
+            }
+        }
+
+        function showError(message) {
+            log(message, 'error');
+            elements.errorMessage.textContent = message;
+            elements.errorMessage.classList.add('visible');
+            setTimeout(() => {
+                elements.errorMessage.classList.remove('visible');
+            }, 5000);
+        }
+
+        function updateStatus(status, text) {
+            elements.statusDot.className = 'status-dot ' + status;
+            elements.statusText.textContent = text;
+            log(`Status: ${text}`);
+        }
+
+        function arrayBufferToBase64(buffer) {
+            let binary = '';
+            const bytes = new Uint8Array(buffer);
+            for (let i = 0; i < bytes.byteLength; i++) {
+                binary += String.fromCharCode(bytes[i]);
+            }
+            return btoa(binary);
+        }
+
+        function base64ToArrayBuffer(base64) {
+            const binary = atob(base64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        // ============================================
+        // WebSocket Connection
+        // ============================================
+        async function connect() {
+            const apiKey = elements.apiKey.value.trim();
+            if (!apiKey) {
+                showError('Please enter your Gemini API key');
+                return;
+            }
+
+            try {
+                updateStatus('connecting', 'Connecting...');
+                elements.startBtn.disabled = true;
+
+                const wsUrl = `${CONFIG.WS_URL}?key=${apiKey}`;
+                state.ws = new WebSocket(wsUrl);
+
+                state.ws.onopen = () => {
+                    log('WebSocket connected');
+                    sendSetupMessage();
+                };
+
+                state.ws.onmessage = async (event) => {
+                    let data = event.data;
+                    // Handle binary Blob data from Gemini Live API
+                    if (data instanceof Blob) {
+                        data = await data.text();
+                    }
+                    handleMessage(data);
+                };
+
+                state.ws.onerror = (error) => {
+                    log('WebSocket error: ' + error, 'error');
+                    showError('Connection error. Check your API key.');
+                    disconnect();
+                };
+
+                state.ws.onclose = (event) => {
+                    log(`WebSocket closed: ${event.code} - ${event.reason}`);
+                    if (state.isConnected) {
+                        showError('Connection lost. Please reconnect.');
+                    }
+                    disconnect();
+                };
+
+            } catch (error) {
+                log('Connection failed: ' + error.message, 'error');
+                showError('Failed to connect: ' + error.message);
+                disconnect();
+            }
+        }
+
+        function sendSetupMessage() {
+            const setupMessage = {
+                setup: {
+                    model: CONFIG.MODEL,
+                    generationConfig: {
+                        responseModalities: ['AUDIO'],
+                        speechConfig: {
+                            voiceConfig: {
+                                prebuiltVoiceConfig: {
+                                    voiceName: 'Puck'
+                                }
+                            }
+                        }
+                    },
+                    systemInstruction: {
+                        parts: [{ text: CONFIG.SYSTEM_PROMPT }]
+                    }
+                }
+            };
+
+            state.ws.send(JSON.stringify(setupMessage));
+            log('Setup message sent');
+        }
+
+        function handleMessage(data) {
+            try {
+                const message = JSON.parse(data);
+                log('Received message: ' + JSON.stringify(message).substring(0, 200));
+
+                // Handle setup complete
+                if (message.setupComplete) {
+                    log('Setup complete');
+                    state.isConnected = true;
+                    updateStatus('connected', 'Connected');
+                    elements.apiKeySection.style.display = 'none';
+                    elements.startBtn.style.display = 'none';
+                    elements.shareScreenBtn.disabled = false;
+                    elements.pttBtn.disabled = false;
+                    elements.endBtn.disabled = false;
+                }
+
+                // Handle server content (audio response)
+                if (message.serverContent) {
+                    handleServerContent(message.serverContent);
+                }
+
+                // Handle tool calls if any
+                if (message.toolCall) {
+                    log('Tool call received: ' + JSON.stringify(message.toolCall));
+                }
+
+            } catch (error) {
+                log('Error parsing message: ' + error.message, 'error');
+            }
+        }
+
+        function handleServerContent(content) {
+            // Check if model is done speaking
+            if (content.turnComplete) {
+                log('Turn complete');
+                state.isSpeaking = false;
+                if (!state.isListening) {
+                    updateStatus('connected', 'Ready');
+                }
+                return;
+            }
+
+            // Handle audio parts
+            if (content.modelTurn && content.modelTurn.parts) {
+                for (const part of content.modelTurn.parts) {
+                    if (part.inlineData && part.inlineData.mimeType === 'audio/pcm;rate=24000') {
+                        state.isSpeaking = true;
+                        updateStatus('speaking', 'AI Speaking...');
+                        const audioData = base64ToArrayBuffer(part.inlineData.data);
+                        queueAudio(audioData);
+                    }
+                    if (part.text) {
+                        log('AI text: ' + part.text);
+                    }
+                }
+            }
+        }
+
+        function disconnect() {
+            log('Disconnecting...');
+
+            if (state.ws) {
+                state.ws.close();
+                state.ws = null;
+            }
+
+            if (state.mediaStream) {
+                state.mediaStream.getTracks().forEach(track => track.stop());
+                state.mediaStream = null;
+            }
+
+            if (state.screenStream) {
+                state.screenStream.getTracks().forEach(track => track.stop());
+                state.screenStream = null;
+            }
+
+            if (state.screenCaptureInterval) {
+                clearInterval(state.screenCaptureInterval);
+                state.screenCaptureInterval = null;
+            }
+
+            if (state.audioContext) {
+                state.audioContext.close();
+                state.audioContext = null;
+            }
+
+            state.isConnected = false;
+            state.isListening = false;
+            state.isSpeaking = false;
+            state.audioQueue = [];
+            state.isPlaying = false;
+
+            updateStatus('disconnected', 'Disconnected');
+            elements.apiKeySection.style.display = 'block';
+            elements.startBtn.style.display = 'flex';
+            elements.startBtn.disabled = false;
+            elements.shareScreenBtn.disabled = true;
+            elements.pttBtn.disabled = true;
+            elements.endBtn.disabled = true;
+            elements.screenIndicator.classList.remove('active');
+        }
+
+        // ============================================
+        // Audio Input (Push-to-Talk)
+        // ============================================
+        async function startListening() {
+            if (!state.isConnected) return;
+
+            // Toggle behavior: if already listening, stop
+            if (state.isListening) {
+                stopListening();
+                return;
+            }
+
+            try {
+                // Stop any playing audio (barge-in)
+                if (state.isSpeaking) {
+                    stopAudioPlayback();
+                }
+
+                state.isListening = true;
+                updateStatus('listening', 'Listening...');
+                elements.pttBtn.classList.add('active');
+                updatePttButtonText(true);
+
+                // Get microphone access
+                state.mediaStream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        sampleRate: CONFIG.AUDIO_SAMPLE_RATE_IN,
+                        channelCount: 1,
+                        echoCancellation: true,
+                        noiseSuppression: true
+                    }
+                });
+
+                // Create audio context and processor
+                state.audioContext = new AudioContext({ sampleRate: CONFIG.AUDIO_SAMPLE_RATE_IN });
+                const source = state.audioContext.createMediaStreamSource(state.mediaStream);
+
+                // Use ScriptProcessor for audio capture (simpler than AudioWorklet for this use case)
+                const processor = state.audioContext.createScriptProcessor(4096, 1, 1);
+
+                processor.onaudioprocess = (event) => {
+                    if (!state.isListening) return;
+
+                    const inputData = event.inputBuffer.getChannelData(0);
+
+                    // Convert Float32 to Int16
+                    const int16Data = new Int16Array(inputData.length);
+                    for (let i = 0; i < inputData.length; i++) {
+                        const s = Math.max(-1, Math.min(1, inputData[i]));
+                        int16Data[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+                    }
+
+                    // Send audio data
+                    sendAudioChunk(int16Data.buffer);
+                };
+
+                source.connect(processor);
+                processor.connect(state.audioContext.destination);
+
+                state.audioWorklet = processor;
+
+                // Start screen capture at 1 FPS (Gemini processes video at 1 FPS)
+                if (state.screenStream) {
+                    captureAndSendScreen(); // Capture immediately
+                    state.screenCaptureInterval = setInterval(() => {
+                        captureAndSendScreen();
+                    }, 1000); // 1 FPS
+                }
+
+                log('Listening started');
+
+            } catch (error) {
+                log('Error starting microphone: ' + error.message, 'error');
+                showError('Microphone access denied');
+                stopListening();
+            }
+        }
+
+        async function stopListening() {
+            if (!state.isListening) return;
+
+            state.isListening = false;
+            elements.pttBtn.classList.remove('active');
+            updatePttButtonText(false);
+
+            // Stop microphone
+            if (state.mediaStream) {
+                state.mediaStream.getTracks().forEach(track => track.stop());
+                state.mediaStream = null;
+            }
+
+            if (state.audioContext) {
+                state.audioContext.close();
+                state.audioContext = null;
+            }
+
+            state.audioWorklet = null;
+
+            // Clear screen capture interval
+            if (state.screenCaptureInterval) {
+                clearInterval(state.screenCaptureInterval);
+                state.screenCaptureInterval = null;
+            }
+
+            // Final capture before sending end of turn
+            if (state.screenStream) {
+                const captured = await captureAndSendScreen();
+                if (!captured) {
+                    log('Warning: Screen not captured, AI may not see current page', 'warn');
+                }
+            }
+
+            // Signal end of turn
+            sendEndOfTurn();
+
+            updateStatus('processing', 'Processing...');
+            log('Listening stopped');
+        }
+
+        function updatePttButtonText(isListening) {
+            const span = elements.pttBtn.querySelector('span');
+            if (span) {
+                span.textContent = isListening ? 'Click to Stop' : 'Click to Talk';
+            }
+        }
+
+        function sendAudioChunk(audioBuffer) {
+            if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+
+            const base64Audio = arrayBufferToBase64(audioBuffer);
+
+            const message = {
+                realtimeInput: {
+                    mediaChunks: [{
+                        mimeType: 'audio/pcm;rate=16000',
+                        data: base64Audio
+                    }]
+                }
+            };
+
+            state.ws.send(JSON.stringify(message));
+        }
+
+        function sendEndOfTurn() {
+            if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+
+            const message = {
+                clientContent: {
+                    turnComplete: true
+                }
+            };
+
+            state.ws.send(JSON.stringify(message));
+            log('End of turn sent');
+        }
+
+        // ============================================
+        // Screen Capture
+        // ============================================
+        async function startScreenShare() {
+            try {
+                state.screenStream = await navigator.mediaDevices.getDisplayMedia({
+                    video: {
+                        cursor: 'always'
+                    },
+                    audio: false
+                });
+
+                elements.screenIndicator.classList.add('active');
+                elements.shareScreenBtn.textContent = 'Stop Sharing';
+                log('Screen sharing started');
+
+                // Handle stream ending (user clicks browser's stop share)
+                state.screenStream.getVideoTracks()[0].onended = () => {
+                    stopScreenShare();
+                };
+
+            } catch (error) {
+                log('Screen share error: ' + error.message, 'error');
+                showError('Screen sharing denied or failed');
+            }
+        }
+
+        function stopScreenShare() {
+            if (state.screenStream) {
+                state.screenStream.getTracks().forEach(track => track.stop());
+                state.screenStream = null;
+            }
+            elements.screenIndicator.classList.remove('active');
+            elements.shareScreenBtn.innerHTML = `
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
+                    <line x1="8" y1="21" x2="16" y2="21"/>
+                    <line x1="12" y1="17" x2="12" y2="21"/>
+                </svg>
+                Share Screen
+            `;
+            log('Screen sharing stopped');
+        }
+
+        async function captureAndSendScreen() {
+            if (!state.screenStream) {
+                log('Screen capture skipped - no screen stream', 'warn');
+                return false;
+            }
+
+            // Check WebSocket is ready
+            if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+                log('Screen capture skipped - WebSocket not open', 'warn');
+                return false;
+            }
+
+            try {
+                const track = state.screenStream.getVideoTracks()[0];
+
+                // Verify track exists and is active
+                if (!track || track.readyState !== 'live') {
+                    log('Screen capture skipped - track not live (state: ' + (track?.readyState || 'undefined') + ')', 'warn');
+                    return false;
+                }
+
+                const imageCapture = new ImageCapture(track);
+                const bitmap = await imageCapture.grabFrame();
+
+                // Draw to canvas and get JPEG
+                const canvas = document.createElement('canvas');
+                canvas.width = bitmap.width;
+                canvas.height = bitmap.height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(bitmap, 0, 0);
+
+                // Get base64 JPEG (reduce quality for faster transmission)
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+                const base64Data = dataUrl.split(',')[1];
+
+                // Send screen capture
+                const message = {
+                    realtimeInput: {
+                        mediaChunks: [{
+                            mimeType: 'image/jpeg',
+                            data: base64Data
+                        }]
+                    }
+                };
+                state.ws.send(JSON.stringify(message));
+                log('Screen capture sent - size: ' + base64Data.length + ' bytes');
+                return true;
+
+            } catch (error) {
+                log('Error capturing screen: ' + error.message, 'error');
+                showError('Screen capture failed - AI may not see your screen');
+                return false;
+            }
+        }
+
+        // ============================================
+        // Audio Output
+        // ============================================
+        function queueAudio(audioData) {
+            state.audioQueue.push(audioData);
+            if (!state.isPlaying) {
+                playNextAudio();
+            }
+        }
+
+        async function playNextAudio() {
+            if (state.audioQueue.length === 0) {
+                state.isPlaying = false;
+                return;
+            }
+
+            state.isPlaying = true;
+            const audioData = state.audioQueue.shift();
+
+            try {
+                // Create audio context for playback if needed
+                if (!state.audioContext || state.audioContext.state === 'closed') {
+                    state.audioContext = new AudioContext({ sampleRate: CONFIG.AUDIO_SAMPLE_RATE_OUT });
+                }
+
+                // Convert Int16 PCM to Float32
+                const int16Array = new Int16Array(audioData);
+                const float32Array = new Float32Array(int16Array.length);
+                for (let i = 0; i < int16Array.length; i++) {
+                    float32Array[i] = int16Array[i] / 32768;
+                }
+
+                // Create audio buffer
+                const audioBuffer = state.audioContext.createBuffer(1, float32Array.length, CONFIG.AUDIO_SAMPLE_RATE_OUT);
+                audioBuffer.copyToChannel(float32Array, 0);
+
+                // Play audio
+                const source = state.audioContext.createBufferSource();
+                source.buffer = audioBuffer;
+                source.connect(state.audioContext.destination);
+
+                source.onended = () => {
+                    playNextAudio();
+                };
+
+                source.start();
+
+            } catch (error) {
+                log('Error playing audio: ' + error.message, 'error');
+                playNextAudio();
+            }
+        }
+
+        function stopAudioPlayback() {
+            state.audioQueue = [];
+            state.isPlaying = false;
+            state.isSpeaking = false;
+
+            if (state.audioContext && state.audioContext.state !== 'closed') {
+                state.audioContext.close();
+                state.audioContext = null;
+            }
+
+            log('Audio playback stopped (barge-in)');
+        }
+
+        // ============================================
+        // Event Listeners
+        // ============================================
+        elements.startBtn.addEventListener('click', connect);
+
+        elements.shareScreenBtn.addEventListener('click', () => {
+            if (state.screenStream) {
+                stopScreenShare();
+            } else {
+                startScreenShare();
+            }
+        });
+
+        // Toggle mode: click to start/stop listening
+        elements.pttBtn.addEventListener('click', () => {
+            if (state.isConnected) {
+                startListening(); // This now toggles
+            }
+        });
+
+        elements.endBtn.addEventListener('click', disconnect);
+
+        // Keyboard shortcut: Space to toggle talk
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && !e.repeat && state.isConnected) {
+                e.preventDefault();
+                startListening(); // This now toggles
+            }
+        });
+
+        // Load saved API key
+        const savedApiKey = localStorage.getItem('geminiApiKey');
+        if (savedApiKey) {
+            elements.apiKey.value = savedApiKey;
+        }
+
+        // Save API key on change
+        elements.apiKey.addEventListener('change', () => {
+            localStorage.setItem('geminiApiKey', elements.apiKey.value);
+        });
+
+        log('AI CSM Assistant initialized');
+    </script>
+</body>
+</html>
