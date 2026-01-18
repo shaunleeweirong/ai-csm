@@ -298,6 +298,9 @@
                 <span>Screen shared</span>
             </div>
 
+            <!-- Hidden video element for screen capture (following Google's official approach) -->
+            <video id="screenVideo" autoplay playsinline style="display:none;"></video>
+
             <div class="api-key-section" id="apiKeySection">
                 <label for="apiKey">Gemini API Key</label>
                 <input type="password" id="apiKey" placeholder="Enter your API key...">
@@ -352,6 +355,8 @@
             MODEL: 'models/gemini-2.5-flash-native-audio-preview-12-2025',
             AUDIO_SAMPLE_RATE_IN: 16000,
             AUDIO_SAMPLE_RATE_OUT: 24000,
+            // Continuous screen capture interval (like reference code's 5s, but faster for better context)
+            SCREEN_CAPTURE_INTERVAL_MS: 2000,
             SYSTEM_PROMPT: `You are a helpful assistant for LinkedIn Campaign Manager. You can see the user's screen.
 Give brief, practical advice about LinkedIn Ads. If you can't see clearly or understand
 the question, ask for clarification. Keep responses under 30 seconds.`
@@ -367,11 +372,11 @@ the question, ask for clarification. Keep responses under 30 seconds.`
             isSpeaking: false,
             mediaStream: null,
             screenStream: null,
+            screenCaptureIntervalId: null, // For continuous screen capture
             audioContext: null,
             audioWorklet: null,
             audioQueue: [],
-            isPlaying: false,
-            screenCaptureInterval: null
+            isPlaying: false
         };
 
         // ============================================
@@ -574,6 +579,9 @@ the question, ask for clarification. Keep responses under 30 seconds.`
         function disconnect() {
             log('Disconnecting...');
 
+            // Stop continuous capture
+            stopContinuousCapture();
+
             if (state.ws) {
                 state.ws.close();
                 state.ws = null;
@@ -587,11 +595,6 @@ the question, ask for clarification. Keep responses under 30 seconds.`
             if (state.screenStream) {
                 state.screenStream.getTracks().forEach(track => track.stop());
                 state.screenStream = null;
-            }
-
-            if (state.screenCaptureInterval) {
-                clearInterval(state.screenCaptureInterval);
-                state.screenCaptureInterval = null;
             }
 
             if (state.audioContext) {
@@ -676,14 +679,6 @@ the question, ask for clarification. Keep responses under 30 seconds.`
 
                 state.audioWorklet = processor;
 
-                // Start screen capture at 1 FPS (Gemini processes video at 1 FPS)
-                if (state.screenStream) {
-                    captureAndSendScreen(); // Capture immediately
-                    state.screenCaptureInterval = setInterval(() => {
-                        captureAndSendScreen();
-                    }, 1000); // 1 FPS
-                }
-
                 log('Listening started');
 
             } catch (error) {
@@ -713,20 +708,7 @@ the question, ask for clarification. Keep responses under 30 seconds.`
 
             state.audioWorklet = null;
 
-            // Clear screen capture interval
-            if (state.screenCaptureInterval) {
-                clearInterval(state.screenCaptureInterval);
-                state.screenCaptureInterval = null;
-            }
-
-            // Final capture before sending end of turn
-            if (state.screenStream) {
-                const captured = await captureAndSendScreen();
-                if (!captured) {
-                    log('Warning: Screen not captured, AI may not see current page', 'warn');
-                }
-            }
-
+            // No need for single capture here - continuous capture keeps AI updated
             // Signal end of turn
             sendEndOfTurn();
 
@@ -783,6 +765,10 @@ the question, ask for clarification. Keep responses under 30 seconds.`
                     audio: false
                 });
 
+                // Attach stream to video element (Google's official approach)
+                const videoEl = document.getElementById('screenVideo');
+                videoEl.srcObject = state.screenStream;
+
                 elements.screenIndicator.classList.add('active');
                 elements.shareScreenBtn.textContent = 'Stop Sharing';
                 log('Screen sharing started');
@@ -792,6 +778,14 @@ the question, ask for clarification. Keep responses under 30 seconds.`
                     stopScreenShare();
                 };
 
+                // Start continuous capture (like reference code's monitoring loop)
+                // Small delay to ensure video element is ready
+                setTimeout(() => {
+                    if (state.screenStream && state.isConnected) {
+                        startContinuousCapture();
+                    }
+                }, 500);
+
             } catch (error) {
                 log('Screen share error: ' + error.message, 'error');
                 showError('Screen sharing denied or failed');
@@ -799,10 +793,20 @@ the question, ask for clarification. Keep responses under 30 seconds.`
         }
 
         function stopScreenShare() {
+            // Stop continuous capture first
+            stopContinuousCapture();
+
             if (state.screenStream) {
                 state.screenStream.getTracks().forEach(track => track.stop());
                 state.screenStream = null;
             }
+
+            // Clear video element
+            const videoEl = document.getElementById('screenVideo');
+            if (videoEl) {
+                videoEl.srcObject = null;
+            }
+
             elements.screenIndicator.classList.remove('active');
             elements.shareScreenBtn.innerHTML = `
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -816,8 +820,12 @@ the question, ask for clarification. Keep responses under 30 seconds.`
         }
 
         async function captureAndSendScreen() {
-            if (!state.screenStream) {
-                log('Screen capture skipped - no screen stream', 'warn');
+            // Use video element approach (Google's official method) instead of ImageCapture API
+            // ImageCapture.grabFrame() can return stale/cached frames from the track's buffer
+            const video = document.getElementById('screenVideo');
+
+            if (!video || video.readyState < 2) { // HAVE_CURRENT_DATA = 2
+                log('Screen capture skipped - video not ready (readyState: ' + (video?.readyState || 'null') + ')', 'warn');
                 return false;
             }
 
@@ -828,26 +836,17 @@ the question, ask for clarification. Keep responses under 30 seconds.`
             }
 
             try {
-                const track = state.screenStream.getVideoTracks()[0];
-
-                // Verify track exists and is active
-                if (!track || track.readyState !== 'live') {
-                    log('Screen capture skipped - track not live (state: ' + (track?.readyState || 'undefined') + ')', 'warn');
-                    return false;
-                }
-
-                const imageCapture = new ImageCapture(track);
-                const bitmap = await imageCapture.grabFrame();
-
-                // Draw to canvas and get JPEG
                 const canvas = document.createElement('canvas');
-                canvas.width = bitmap.width;
-                canvas.height = bitmap.height;
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(bitmap, 0, 0);
+                // Use full resolution for accurate element identification
+                // (The working reference code uses full resolution JPEG data)
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
 
-                // Get base64 JPEG (reduce quality for faster transmission)
-                const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+                // Get base64 JPEG (0.9 quality for better accuracy)
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
                 const base64Data = dataUrl.split(',')[1];
 
                 // Send screen capture
@@ -860,13 +859,43 @@ the question, ask for clarification. Keep responses under 30 seconds.`
                     }
                 };
                 state.ws.send(JSON.stringify(message));
-                log('Screen capture sent - size: ' + base64Data.length + ' bytes');
+                log('Screen capture sent - size: ' + base64Data.length + ' bytes, resolution: ' + canvas.width + 'x' + canvas.height);
                 return true;
 
             } catch (error) {
                 log('Error capturing screen: ' + error.message, 'error');
                 showError('Screen capture failed - AI may not see your screen');
                 return false;
+            }
+        }
+
+        // Start continuous screen capture (like reference code's monitoring loop)
+        function startContinuousCapture() {
+            if (state.screenCaptureIntervalId) {
+                log('Continuous capture already running');
+                return;
+            }
+
+            log('Starting continuous screen capture every ' + CONFIG.SCREEN_CAPTURE_INTERVAL_MS + 'ms');
+
+            // Capture immediately on start
+            captureAndSendScreen();
+
+            // Then capture at regular intervals
+            state.screenCaptureIntervalId = setInterval(() => {
+                // Only capture if connected and screen is being shared
+                if (state.isConnected && state.screenStream) {
+                    captureAndSendScreen();
+                }
+            }, CONFIG.SCREEN_CAPTURE_INTERVAL_MS);
+        }
+
+        // Stop continuous screen capture
+        function stopContinuousCapture() {
+            if (state.screenCaptureIntervalId) {
+                clearInterval(state.screenCaptureIntervalId);
+                state.screenCaptureIntervalId = null;
+                log('Continuous screen capture stopped');
             }
         }
 
